@@ -229,10 +229,18 @@ class GeoDir_Event_Widget_Countdown extends WP_Super_Duper {
 	 * @return string Empty string when the event has no start date.
 	 */
 	public static function get_target_datetime( $post_id ) {
-		$schedule = GeoDir_Event_Schedules::get_start_schedule( $post_id );
+		global $post, $gd_post;
+
+		if ( ! empty( $post ) && is_object( $post ) && $post->ID == $post_id && ! empty( $post->start_date ) ) {
+			$schedule = $post;
+		} elseif ( ! empty( $gd_post ) && is_object( $gd_post ) && $gd_post->ID == $post_id && ! empty( $gd_post->start_date ) ) {
+			$schedule = $gd_post;
+		} else {
+			$schedule = GeoDir_Event_Schedules::get_upcoming_schedule( $post_id, '', true );
+		}
 
 		if ( empty( $schedule ) ) {
-			$schedule = geodir_event_schedule_from_post( geodir_get_post_info( $post_id ) );
+			$schedule = GeoDir_Event_Schedules::get_start_schedule( $post_id );
 		}
 
 		if ( empty( $schedule->start_date ) || $schedule->start_date === '0000-00-00' ) {
@@ -241,15 +249,7 @@ class GeoDir_Event_Widget_Countdown extends WP_Super_Duper {
 
 		$all_day    = ! empty( $schedule->all_day );
 		$start_time = $all_day || empty( $schedule->start_time ) ? '00:00:00' : date( 'H:i:s', strtotime( $schedule->start_time ) );
-
-		$gd_post  = ! empty( $GLOBALS['gd_post'] ) && $GLOBALS['gd_post']->ID == $post_id ? $GLOBALS['gd_post'] : geodir_get_post_info( $post_id );
-		$timezone = geodir_gmt_offset();
-
-		if ( ! empty( $gd_post->timezone_offset ) ) {
-			$timezone = $gd_post->timezone_offset;
-		}
-
-		$timezone = geodir_event_normalize_tz_offset( $timezone );
+		$timezone   = geodir_event_normalize_tz_offset( geodir_event_get_timezone_offset( $post_id ) );
 
 		return $schedule->start_date . 'T' . $start_time . $timezone;
 	}

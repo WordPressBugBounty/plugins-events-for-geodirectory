@@ -105,13 +105,24 @@ function geodir_event_date_format_php_to_jqueryui( $php_format ) {
 }
 
 function geodir_event_is_date( $date ) {
-	$date = trim( $date );
-	
+	// Arrays/objects throw a TypeError & null is deprecated in trim() on PHP 8+.
+	if ( ! is_scalar( $date ) ) {
+		return false;
+	}
+
+	$date = trim( (string) $date );
+
 	if ( $date == '' || $date == '0000-00-00 00:00:00' || $date == '0000-00-00' ) {
 		return false;
 	}
-	
-	$year = (int)date_i18n( 'Y', strtotime( $date ) );
+
+	$time = strtotime( $date );
+
+	if ( $time === false ) {
+		return false;
+	}
+
+	$year = (int)date_i18n( 'Y', $time );
 	
 	if ( $year > 1970 ) {
 		return true;
@@ -239,26 +250,30 @@ function geodir_event_recurring_pkg( $post ) {
 
 function geodir_event_parse_dates( $dates_input, $array = true ) {
 	$dates = array();
-	
+
 	if ( !empty( $dates_input ) && $dates_input != '' ) {
 		if ( !is_array( $dates_input ) ) {
 			$dates_input = explode( ',', $dates_input );
 		}
-		
+
 		if ( !empty( $dates_input ) ) {
 			foreach ( $dates_input as $date ) {
-				$date = trim( $date );
+				if ( ! is_scalar( $date ) ) {
+					continue;
+				}
+
+				$date = sanitize_text_field( trim( (string) $date ) );
 				if ( $date != '' && geodir_event_is_date( $date ) ) {
 					$dates[] = $date;
 				}
 			}
 		}
 	}
-	
+
 	if ( !$array ) {
 		$dates = implode( ',', $dates );
 	}
-	
+
 	return $dates;
 }
 
@@ -361,16 +376,13 @@ function geodir_event_schema( $schema, $post ) {
 			}
 
 			if ( ! empty( $schedule ) ) {
-				$timezone = geodir_gmt_offset();
-				if ( ! empty( $gd_post->timezone_offset ) ) {
-					$timezone = $gd_post->timezone_offset;
-				}
+				$timezone  = geodir_event_get_timezone_offset( $gd_post );
 				// Normalize to a valid ISO 8601 offset (e.g. "-5:00" => "-05:00").
-				$timezone = geodir_event_normalize_tz_offset( $timezone );
+				$timezone  = geodir_event_normalize_tz_offset( $timezone );
 				$startDate = $schedule->start_date;
-				$endDate = $schedule->end_date;
+				$endDate   = $schedule->end_date;
 				$startTime = ! empty( $schedule->start_time ) ? date_i18n( 'H:i', strtotime( $schedule->start_time ) ) : '00:00';
-				$endTime = ! empty( $schedule->end_time ) ? date_i18n( 'H:i', strtotime( $schedule->end_time ) ) : '00:00';
+				$endTime   = ! empty( $schedule->end_time ) ? date_i18n( 'H:i', strtotime( $schedule->end_time ) ) : '00:00';
 
 				if ( $endDate === '' ) {
 					$endDate = $startDate;
@@ -659,11 +671,69 @@ function geodir_event_normalize_tz_offset( $offset ) {
 		return $offset;
 	}
 
+	// Hours & minutes: "+5:30", "-05:00", "+0530" => "+05:30".
 	if ( preg_match( '/^([+-])(\d{1,2}):?(\d{2})$/', $offset, $m ) ) {
 		return sprintf( '%s%02d:%02d', $m[1], (int) $m[2], (int) $m[3] );
 	}
 
+	// Hours only: "+0", "-5", "10" => "+00:00", "-05:00", "+10:00".
+	if ( preg_match( '/^([+-]?)(\d{1,2})$/', $offset, $m ) ) {
+		return sprintf( '%s%02d:00', $m[1] === '-' ? '-' : '+', (int) $m[2] );
+	}
+
 	return $offset;
+}
+
+/**
+ * Get the timezone offset of an event post.
+ *
+ * @since 2.3.35
+ *
+ * @param int|object $post Post ID, WP_Post or GeoDirectory post object.
+ * @return string Timezone offset like "+5:30". Site GMT offset when the post has none.
+ */
+function geodir_event_get_timezone_offset( $post ) {
+	global $gd_post;
+
+	$timezone_offset = '';
+	$post_id         = 0;
+
+	if ( is_object( $post ) ) {
+		if ( property_exists( $post, 'timezone_offset' ) && (string) $post->timezone_offset !== '' ) {
+			$timezone_offset = $post->timezone_offset;
+		}
+
+		$post_id = ! empty( $post->ID ) ? absint( $post->ID ) : 0;
+	} elseif ( is_numeric( $post ) ) {
+		$post_id = absint( $post );
+	}
+
+	if ( $timezone_offset === '' && $post_id > 0 ) {
+		if ( ! empty( $gd_post ) && is_object( $gd_post ) && ! empty( $gd_post->ID ) && absint( $gd_post->ID ) === $post_id && property_exists( $gd_post, 'timezone_offset' ) ) {
+			$_gd_post = $gd_post;
+		} else {
+			$_gd_post = geodir_get_post_info( $post_id );
+		}
+
+		if ( ! empty( $_gd_post ) && is_object( $_gd_post ) && property_exists( $_gd_post, 'timezone_offset' ) && (string) $_gd_post->timezone_offset !== '' ) {
+			$timezone_offset = $_gd_post->timezone_offset;
+		}
+	}
+
+	if ( $timezone_offset === '' ) {
+		$timezone_offset = geodir_gmt_offset();
+	}
+
+	/**
+	 * Filter the event post timezone offset.
+	 *
+	 * @since 2.3.35
+	 *
+	 * @param string     $timezone_offset Timezone offset.
+	 * @param int        $post_id Post ID.
+	 * @param int|object $post Post ID or post object passed.
+	 */
+	return apply_filters( 'geodir_event_get_timezone_offset', $timezone_offset, $post_id, $post );
 }
 
 /**

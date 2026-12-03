@@ -5,7 +5,7 @@ Donate link: https://wpgeodirectory.com
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.2
-Stable tag: 2.3.34
+Stable tag: 2.3.35
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -72,6 +72,13 @@ To report a security vulnerability, please review our [vulnerability disclosure 
 3. Go to WordPress Admin -> Events -> Settings and customize behaviour as needed
 
 == Changelog ==
+
+= 2.3.35 - 2026-12-02 =
+* Monthly recurring event repeat end date is now inclusive – FIXED
+* Recurring event with invalid repeat settings causes an endless loop on save - FIXED
+* Better sanitization and escaping for event schedules widget/shortcode attributes - FIXED/SECURITY
+* Better sanitization of event dates, times and repeat settings before save - FIXED/SECURITY
+* Event schedules ignores the event timezone offset - FIXED
 
 = 2.3.34 - 2026-10-14 =
 * BS > Post Title renders html in event title - FIXED
